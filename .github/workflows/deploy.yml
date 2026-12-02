@@ -1,0 +1,82 @@
+# Compila el sitio (Astro) y lo sube por FTP a /front en el hosting (cPanel).
+#
+# Se ejecuta:
+#   - al publicar/actualizar contenido en WordPress (mu-plugin encaje-deploy-trigger.php)
+#   - con cada push a main
+#   - a mano desde la pestaña Actions ("Run workflow")
+#   - cada noche como respaldo
+#
+# Secrets requeridos (Settings → Secrets and variables → Actions):
+#   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD,
+#   WORDPRESS_API_URL, PUBLIC_GA_MEASUREMENT_ID, PUBLIC_META_PIXEL_ID
+
+name: Deploy front
+
+on:
+  push:
+    branches: [main]
+  repository_dispatch:
+    types: [wordpress-content-updated]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * *" # 03:00 hora de Ecuador
+
+# Si llegan varios avisos seguidos, se cancela el build en curso y queda solo el último
+concurrency:
+  group: deploy-front
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      # La cuenta FTP ve todo WordPress: el despliegue SOLO puede escribir en esta carpeta
+      FTP_SERVER_DIR: front/
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Si la API de WordPress no responde, las páginas se generarían con datos de respaldo
+      # y el despliegue borraría las fichas reales: mejor no desplegar.
+      - name: Verificar que la API de WordPress responde
+        env:
+          WORDPRESS_API_URL: ${{ secrets.WORDPRESS_API_URL }}
+        run: |
+          curl -fsS --max-time 30 "$WORDPRESS_API_URL/wp-json/wp/v2/projects?per_page=1" -o /dev/null
+          curl -fsS --max-time 30 "$WORDPRESS_API_URL/wp-json/wp/v2/posts?per_page=1" -o /dev/null
+
+      - name: Compilar el sitio
+        env:
+          WORDPRESS_API_URL: ${{ secrets.WORDPRESS_API_URL }}
+          PUBLIC_GA_MEASUREMENT_ID: ${{ secrets.PUBLIC_GA_MEASUREMENT_ID }}
+          PUBLIC_META_PIXEL_ID: ${{ secrets.PUBLIC_META_PIXEL_ID }}
+        run: npm run build
+
+      - name: Verificar el build y la carpeta destino
+        run: |
+          test -f dist/index.html
+          test -d dist/proyectos
+          test -d dist/blog
+          test "$FTP_SERVER_DIR" = "front/"
+
+      - name: Subir a /front por FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./dist/
+          server-dir: ${{ env.FTP_SERVER_DIR }}
