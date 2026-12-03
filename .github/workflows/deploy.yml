@@ -1,4 +1,4 @@
-# Compila el sitio (Astro) y lo sube por FTP a /front en el hosting (cPanel).
+# Compila el sitio (Astro) y lo sube por FTP a la raíz de encaje.ec en el hosting (cPanel).
 #
 # Se ejecuta:
 #   - al publicar/actualizar contenido en WordPress (mu-plugin encaje-deploy-trigger.php)
@@ -32,15 +32,15 @@ jobs:
     timeout-minutes: 20
 
     env:
-      # La cuenta FTP ve todo WordPress: el despliegue SOLO puede escribir en esta carpeta
-      FTP_SERVER_DIR: front/
+      # La cuenta FTP (ENCAJEPRD) entra directo a la raíz de encaje.ec: se despliega ahí mismo
+      FTP_SERVER_DIR: ./
 
     steps:
       - name: Descargar el código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Instalar Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -69,9 +69,9 @@ jobs:
           test -f dist/index.html
           test -d dist/proyectos
           test -d dist/blog
-          test "$FTP_SERVER_DIR" = "front/"
+          test "$FTP_SERVER_DIR" = "./"
 
-      - name: Subir a /front por FTP
+      - name: Subir a encaje.ec por FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
